@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Manual AI – Hackathon</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      background:#0f172a;
+      color:#e5e7eb;
+      margin:0;
+      padding:0;
+    }
+    .app {
+      max-width:900px;
+      margin:0 auto;
+      padding:16px;
+    }
+    h1 {
+      margin-bottom:4px;
+    }
+    p.subtitle {
+      margin-top:0;
+      color:#9ca3af;
+      font-size:0.9rem;
+    }
+    .toolbar {
+      display:flex;
+      justify-content:flex-end;
+      margin-bottom:8px;
+      gap:8px;
+    }
+    .chat-box {
+      background:#020617;
+      border-radius:16px;
+      padding:16px;
+      height:60vh;
+      overflow-y:auto;
+      border:1px solid #1e293b;
+    }
+    .msg {
+      margin:8px 0;
+      padding:8px 12px;
+      border-radius:12px;
+      max-width:80%;
+      white-space:pre-wrap;
+    }
+    .msg.user {
+      margin-left:auto;
+      background:#1d4ed8;
+    }
+    .msg.bot {
+      margin-right:auto;
+      background:#111827;
+    }
+    .input-row {
+      display:flex;
+      gap:8px;
+      margin-top:12px;
+    }
+    .input-row input {
+      flex:1;
+      padding:8px 10px;
+      border-radius:999px;
+      border:1px solid #4b5563;
+      background:#020617;
+      color:#e5e7eb;
+    }
+    .input-row input:focus {
+      outline:none;
+      border-color:#22c55e;
+    }
+    .input-row button {
+      border:none;
+      border-radius:999px;
+      padding:8px 16px;
+      cursor:pointer;
+      font-weight:500;
+    }
+    .btn-send {
+      background:#22c55e;
+      color:#020617;
+    }
+    .btn-mic {
+      background:#0ea5e9;
+      color:#020617;
+    }
+    .btn-voice-toggle {
+      background:#4b5563;
+      color:#e5e7eb;
+      border-radius:999px;
+      padding:6px 14px;
+      cursor:pointer;
+      font-size:0.85rem;
+    }
+    .btn-voice-toggle.on {
+      background:#22c55e;
+      color:#020617;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>👷 Manual AI – Asistente de Manuales</h1>
+    <p class="subtitle">Habla con el agente para crear, buscar, guardar y mejorar manuales internos.</p>
+
+    <div class="toolbar">
+      <button class="btn-voice-toggle" id="voiceToggleBtn">🔊 Voz: OFF</button>
+    </div>
+
+    <div id="chat" class="chat-box"></div>
+
+    <div class="input-row">
+      <input id="question" type="text" placeholder="Escribe tu pregunta para el agente..." />
+      <button class="btn-mic" id="micBtn">🎙</button>
+      <button class="btn-send" id="sendBtn">Enviar</button>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "http://127.0.0.1:8080";
+
+    const chat = document.getElementById("chat");
+    const input = document.getElementById("question");
+    const sendBtn = document.getElementById("sendBtn");
+    const micBtn = document.getElementById("micBtn");
+    const voiceToggleBtn = document.getElementById("voiceToggleBtn");
+
+    // Estado modo voz
+    let voiceEnabled = false;
+
+    function addMessage(text, role) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = text;
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function sendQuestion() {
+      const q = input.value.trim();
+      if (!q) return;
+
+      // Cortar cualquier lectura anterior
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+
+      addMessage(q, "user");
+      input.value = "";
+      sendBtn.disabled = true;
+      sendBtn.textContent = "Enviando...";
+
+      try {
+        const resp = await fetch(API_BASE + "/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q })
+        });
+
+        if (!resp.ok) {
+          const text = await resp.text();
+          console.error(text);
+          addMessage("Error del servidor: " + resp.status, "bot");
+        } else {
+          const data = await resp.json();
+          const answer = data.answer || "(sin respuesta)";
+          addMessage(answer, "bot");
+          speakText(answer);
+        }
+      } catch (err) {
+        console.error(err);
+        addMessage("No se pudo conectar al backend.", "bot");
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = "Enviar";
+      }
+    }
+
+    sendBtn.addEventListener("click", sendQuestion);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendQuestion();
+    });
+
+    // --- Reconocimiento de voz ---
+    let recognition;
+    if ("webkitSpeechRecognition" in window || "SpeechRecognition" in window) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      recognition = new SpeechRecognition();
+      recognition.lang = "es-CL";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onresult = (event) => {
+        const text = event.results[0][0].transcript;
+        input.value = text;
+        sendQuestion();
+      };
+
+      recognition.onerror = (e) => {
+        console.error("SpeechRecognition error:", e);
+
+        let msg = "No se pudo usar el micrófono.";
+
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          msg = "El navegador bloqueó el acceso al micrófono. Revisa los permisos del sitio.";
+          // Si queremos, desactivamos el botón de mic:
+          micBtn.disabled = true;
+          micBtn.textContent = "🎙 (sin permiso)";
+        } else if (e.error === "no-speech") {
+          msg = "No se detectó audio. Intenta hablar un poco más fuerte o más cerca del micrófono.";
+        } else if (e.error === "network") {
+          msg = "Hubo un problema de red usando el reconocimiento de voz.";
+        }
+
+        // Mostramos el mensaje como respuesta del bot en el chat
+        addMessage(msg, "bot");
+      };
+
+    } else {
+      micBtn.disabled = true;
+      micBtn.title = "Reconocimiento de voz no soportado en este navegador";
+    }
+
+    micBtn.addEventListener("click", () => {
+      if (!recognition) return;
+      recognition.start();
+    });
+
+    // --- Text-to-speech con modo voz ---
+    function speakText(text) {
+      if (!voiceEnabled) return;              // solo si está activado
+      if (!("speechSynthesis" in window)) return;
+      if (!text) return;
+
+      // Cancelar cualquier lectura anterior
+      window.speechSynthesis.cancel();
+
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "es-CL";
+      window.speechSynthesis.speak(utter);
+    }
+
+    // Toggle modo voz
+    voiceToggleBtn.addEventListener("click", () => {
+      voiceEnabled = !voiceEnabled;
+
+      if (!("speechSynthesis" in window)) {
+        alert("Tu navegador no soporta síntesis de voz.");
+        voiceEnabled = false;
+      }
+
+      if (!voiceEnabled) {
+        // Si apagamos la voz, cortar lo que se esté leyendo
+        if ("speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        voiceToggleBtn.textContent = "🔊 Voz: OFF";
+        voiceToggleBtn.classList.remove("on");
+      } else {
+        voiceToggleBtn.textContent = "🔊 Voz: ON";
+        voiceToggleBtn.classList.add("on");
+      }
+    });
+  </script>
+</body>
+</html>

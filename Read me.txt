@@ -1,0 +1,15 @@
+:: 1) Ir a la carpeta del proyecto
+cd C:\Users\RENE\Desktop\hackathon_backend
+
+:: 2) Activar el entorno virtual (el que está en C:\Users\RENE\venv)
+C:\Users\RENE\venv\Scripts\activate
+
+:: 3) Conectar API
+set GOOGLE_API_KEY=AIzaSyDMSvhe8Ac7e28G7mXmvUZJ3DFsXh-DuPs
+
+:: 4) Levantar el backend
+uvicorn main:app --reload --port 8080
+
+
+Crear manual para enviar emails a remuneracion de aprte de data que informa la fecha en la que se hicieron cambio en el documento que establece las horas trabajada de la gerencia
+Envio mail es el titulo y lo demas dejalo con lo que se te ocurra
